@@ -35,6 +35,20 @@ Do not jump into coding if the target is still semantically unclear.
 
 ---
 
+## Output Language Rule
+
+At the start of each invocation, detect the user's primary natural-language input for the current goal and subsequent phase commands.
+
+- If the user's main input is Chinese, write user-facing workflow output in Chinese.
+- If the user's main input is English, write user-facing workflow output in English.
+- User-facing workflow output includes clarification questions, implementation summaries, `docs/overview.md`, staged plan documents, phase details, acceptance checklists, manual verification items, completion records, and task-specific executor skill text if one is created.
+- If the input is mixed, use the language that carries the main requirement. Ignore code identifiers, file paths, branch names, API names, log tags, status enum values, command examples, and quoted error text when deciding the primary language.
+- If the user explicitly asks for a specific output language, that explicit instruction wins over the detected primary language.
+- Preserve technical identifiers, code symbols, file paths, command examples, log prefixes, status enum values such as `pending`, `in_progress`, `completed`, and `blocked`, and any required literal phrases in their original or specified form.
+- The large-goal plan filename must still be concise, English, and clearly tied to the goal, as required below.
+
+---
+
 ## Core Principle
 
 For large goals, the **plan markdown document is the source of truth**.
