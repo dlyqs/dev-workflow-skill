@@ -1,6 +1,6 @@
 ---
 name: "dev-goal-workflow-meta-skill"
-description: "Turn a user-stated development goal into a controlled implementation workflow, with mandatory ambiguity checks and a plan-review gate for large goals."
+description: "Turn a user-stated development goal into a controlled implementation workflow, with mandatory ambiguity checks, a plan-review gate for large goals, and explicit opt-in modes for single-phase execution, automatic completion, or automatic progression through a user-specified stopping phase."
 ---
 
 # Dev Goal Workflow Meta Skill
@@ -28,6 +28,7 @@ Use this skill to:
 - execute small goals directly when safe
 - generate a staged implementation plan document for large goals
 - treat the staged plan document itself as the default execution entry for later commands like `continue` or `execute Phase 2`
+- support explicit opt-in automatic progression either through all remaining phases or through a user-specified stopping phase
 - create a task-specific executor skill **only when it is truly worth the extra layer**
 
 Do not skip the ambiguity check.
@@ -73,6 +74,72 @@ When that happens, the assistant must first read the plan document, then execute
 
 A dedicated task-specific executor skill is **optional**, not default.
 Only create one when the task is long-running, high-risk, heavily repeated, or likely to span multiple conversations with strict execution discipline needs.
+
+### Large-goal execution modes
+
+Every staged plan must declare exactly one execution mode using the stable values `manual`, `auto`, or `auto_until`.
+It must also declare `automatic start phase` and `automatic stop phase`. Use `none` for both outside `auto_until`; inside `auto_until`, record an existing inclusive range such as `Phase 1` through `Phase 5`.
+
+- `manual` is the default. Execute only the phase selected by the user's current command, update the plan and `docs/overview.md`, report the result, and stop before the next phase.
+- `auto` is opt-in. After completing a phase, immediately select and execute the next eligible `in_progress` or `pending` phase without asking whether to continue. Keep updating the plan and `docs/overview.md` after every phase until all phases complete or a genuine human-input blocker is reached.
+- `auto_until` is opt-in and bounded. Execute consecutive eligible phases from the recorded start through the recorded stop phase, inclusive. After completing that phase, switch the plan to `manual`, clear both automatic phase boundaries to `none`, record that the authorized boundary was reached, report the result, and stop before selecting any later phase.
+
+Activate `auto` or `auto_until` only when all of the following are true:
+
+1. The staged plan already exists, so the user can authorize a known scope and phase sequence.
+2. A user message explicitly requests continuous multi-phase execution either until plan completion or through a named phase.
+3. The assistant validates the requested range against the phase table and dependencies.
+4. Before implementation, the assistant records the user's authorization, changes the execution mode, and records the inclusive start and stop phases for `auto_until`.
+
+Examples that activate `auto` after a plan exists:
+
+- `自动完成所有阶段`
+- `开启自动推进，从当前阶段一直执行到完成`
+- `不要逐阶段询问，自动完成这个计划的剩余阶段`
+- `Automatically execute all remaining phases until the plan is complete`
+
+Examples that activate `auto_until` after a plan exists:
+
+- `自动执行 Phase 1 到 Phase 5，然后停下`
+- `从当前阶段自动做到 Phase 8`
+- `推进到第 6 阶段后停下`
+- `完成前 4 个阶段后先停下来`
+- `从当前进度再自动完成 3 个阶段`
+- `Automatically continue through Phase 7 and then stop`
+
+Treat semantically equivalent wording as `auto_until` when it clearly requests a consecutive range, a stopping phase, or a bounded count of phases. Normalize ordinal or count wording to concrete inclusive phase identifiers from the master table and record them before execution. If the wording cannot map to one unique boundary, ask only for that boundary. Distinguish `execute Phase 5`, which selects only `Phase 5`, from `execute through Phase 5`, which selects consecutive eligible phases through `Phase 5`.
+
+The following do **not** activate `auto` or `auto_until`:
+
+- the original goal request made before the plan exists
+- selecting this skill
+- `continue`, `继续`, `execute Phase 2`, or another single-phase command
+- asking to make a plan or skill "support automatic progression"
+- plan-review bypass permission that only asks to start `Phase 1`
+- vague encouragement such as `go ahead` or `please do it`
+
+Automatic progression authorizes only repeated execution inside the reviewed plan scope. It does not authorize destructive actions, external publication or deployment, new credentials, production mutations, bypassing required approvals, or material scope expansion.
+
+In `auto` or `auto_until`, do not stop merely because one phase completed, a later phase exists inside the authorized boundary, or a non-blocking user-side manual verification item remains. Record non-blocking manual checks and continue. Stop and report the exact blocking phase when:
+
+- an unresolved product choice or ambiguity would materially change the result
+- the next phase depends on human visual/manual verification or external state that cannot be replaced by safe assistant-side checks
+- new authority, credentials, destructive action approval, external coordination, or production access is required
+- verification fails and no safe in-scope repair remains
+- the user revokes automatic progression or replaces the active request
+
+When blocked, set the affected phase to `blocked`, keep the current `auto` or `auto_until` mode and its recorded range unless the user revoked it, record the unblock condition, and resume the same authorization after the condition is resolved.
+
+For `auto_until`:
+
+- resolve an omitted start to the first current `in_progress` phase, otherwise the first `pending` phase, and record that effective start before execution
+- choose the first eligible `in_progress` or `pending` phase at or after the recorded start and at or before the stop; skip already completed phases without re-running them
+- require both boundaries to exist and the stop not to precede the start; if skipped earlier work is a dependency, or validation otherwise fails, keep the existing mode and ask for correction
+- if the stop phase is already `completed`, perform no implementation, switch to `manual`, clear both boundaries, and report that the boundary was already satisfied
+- if the stop phase is later split into subphases, treat the original phase as complete only after its final subphase; stop after a specifically named subphase only when the user's authorization named that subphase
+- never select a phase after the stop phase, even when it is otherwise eligible
+
+A user may change either range boundary, switch between `auto` and `auto_until`, or return to `manual` at any time. A command that says to execute **only** one named phase limits that turn to the named phase even if the persisted plan mode is automatic; it does not change the persisted mode unless the user also requests a mode change.
 
 ---
 
@@ -336,8 +403,16 @@ If a cell needs more than a short summary, point to the corresponding phase deta
 
 The plan document must contain rules for later execution, including:
 
+- declare `execution mode: manual`, `automatic start phase: none`, and `automatic stop phase: none` by default; reserve `auto` and `auto_until` for explicit post-plan user authorization recorded in the plan
 - if the user says `execute Phase X`, execute only that phase
 - if the user says `continue`, continue the first `in_progress` phase, otherwise the first `pending` phase
+- in `manual` mode, stop after updating and reporting the selected phase
+- in `auto` mode, continue through eligible phases without asking between them; stop only at completion, explicit user interruption, or a genuine blocker that requires human input or new authority
+- in `auto_until` mode, apply the same continuous-execution and blocker rules as `auto`, but select only phases inside the recorded inclusive range; after completing the stop phase, switch to `manual`, clear both boundaries, record the reached boundary, report, and stop
+- validate and record both inclusive `auto_until` boundaries before changing modes; if the user omits the start, resolve it from the current phase, and normalize count-based wording to a concrete stop from the master order; distinguish a single-phase command such as `execute Phase 5` from a bounded continuous command such as `execute through Phase 5`
+- if an `auto_until` target is split, map an original-phase target to its final subphase unless the user explicitly authorized stopping at a named subphase
+- treat user-side manual checks as non-blocking unless a later phase actually depends on their result; record deferred checks rather than pausing automatically
+- before every automatically selected phase, re-read the plan status, dependencies, current mode, and authorized boundary; mark the chosen phase `in_progress` and remain inside the reviewed scope
 - if a requested phase depends on unfinished earlier work and cannot be safely isolated, stop and report the dependency
 - if a planned phase turns out during execution to be too large, too risky, or too hard to verify safely in one pass, split only that phase into subphases such as `Phase 6A` and `Phase 6B` ... before continuing
 - do **not** split phases just for neatness, symmetry, or speculative caution; split only when execution-time evidence shows the original phase is no longer safely bounded
@@ -424,6 +499,21 @@ Normally, tell the user:
 
 The plan should be improved until the user is satisfied enough to use it as the execution contract.
 
+#### Automatic progression authorization after review
+
+After the plan exists, the user may explicitly authorize `auto` through completion or `auto_until` through a named phase. Treat either mode as permission to execute only the corresponding reviewed sequence, not as permission to bypass the plan-review gate retroactively or broaden the scope.
+
+Before starting automatic execution:
+
+1. Re-read the plan and confirm that its phase order, dependencies, and manual hard gates are explicit.
+2. Resolve whether the user requested all remaining phases (`auto`) or an inclusive stopping phase (`auto_until`); validate any start and stop identifiers against the plan.
+3. Record the original authorization, change the execution mode, and set the inclusive `automatic start phase` and `automatic stop phase` for `auto_until`; set both to `none` for `auto`.
+4. Start with the first eligible `in_progress` phase, otherwise the first eligible `pending` phase, within the authorized range.
+5. After each phase, complete its normal verification, completion record, master-table update, and `docs/overview.md` sync, then continue immediately if no blocker or authorized boundary has been reached.
+6. On completing an `auto_until` target, switch to `manual`, clear both range boundaries, record the boundary completion, and stop before the next phase.
+
+If the initial goal request asks for automatic completion or execution through a named phase before the plan exists, create the plan and stop at the normal review gate. Ask the user to review the concrete plan and explicitly authorize the intended automatic mode after it exists.
+
 ### Step 4. `docs/overview.md` rule for large goals
 
 For large goals, syncing `docs/overview.md` is the default behavior.
@@ -458,6 +548,7 @@ It must:
 - treat the plan document as the phase source of truth
 - treat `docs/overview.md` as the structure source of truth
 - resolve `continue` and `execute Phase X` strictly from the plan document
+- honor the plan's persisted `manual | auto | auto_until` execution mode, bounded phase range, and automatic-progression stop conditions
 - allow controlled phase splitting only when the plan's execution rules justify it, and update the plan before executing the new subphase
 - update the plan document after each phase
 - update `docs/overview.md` after each phase
@@ -493,6 +584,7 @@ Report:
 - whether critical-path logging requirements were added, and for which chains if applicable
 - whether a task-specific executor skill is unnecessary for now
 - if one is recommended later, explain why
+- that execution mode defaults to `manual` and how the user can explicitly authorize either `auto` through completion or `auto_until` through a named phase after reviewing the plan
 
 ### After executing a large-goal phase
 
@@ -507,6 +599,8 @@ Report:
 - that the plan document was updated
 - that `docs/overview.md` was updated
 - what the next recommended phase is
+- whether execution mode is `manual`, `auto`, or `auto_until`; in either automatic mode, report intermediate phase completion without asking for permission and continue unless blocked or the `auto_until` boundary is reached
+- for `auto_until`, state the inclusive phase range and, when its stop is reached, confirm that the plan returned to `manual` without starting the next phase
 
 ---
 
@@ -515,6 +609,9 @@ Report:
 - Prefer correctness over speed.
 - Prefer a minimal clarification loop over a wrong implementation.
 - Prefer a staged plan over overconfident direct execution when the task is large.
+- Default every new staged plan to `manual` with both automatic phase boundaries set to `none`; never infer an automatic mode from enthusiasm, `continue`, or an initial pre-plan request.
+- Once a reviewed plan is explicitly switched to `auto`, keep advancing eligible phases without inter-phase confirmation until completion or a genuine human-input blocker.
+- Once a reviewed plan is explicitly switched to `auto_until`, keep advancing only through the inclusive recorded stop phase, then return to `manual` and stop.
 - Prefer the plan markdown document as the durable execution contract.
 - Keep large-goal plans detailed but non-redundant.
 - Treat execution-time phase splitting as an exception, not the default planning style.
