@@ -1,6 +1,6 @@
 ---
 name: "dev-goal-workflow-meta-skill"
-description: "Turn a user-stated development goal into a controlled implementation workflow, with mandatory ambiguity checks, a plan-review gate for large goals, and explicit opt-in modes for single-phase execution, automatic completion, or automatic progression through a user-specified stopping phase."
+description: "Turn a user-stated development goal into a controlled implementation workflow, with ambiguity checks, a plan-review gate for large goals, and opt-in automatic execution through completion or a stopping phase. Supports fresh-conversation phase relay with verified worktree return to the delivery workspace."
 ---
 
 # Dev Goal Workflow Meta Skill
@@ -29,6 +29,7 @@ Use this skill to:
 - generate a staged implementation plan document for large goals
 - treat the staged plan document itself as the default execution entry for later commands like `continue` or `execute Phase 2`
 - support explicit opt-in automatic progression either through all remaining phases or through a user-specified stopping phase
+- support opt-in fresh-conversation relay between completed phase batches, using durable handoff records instead of accumulated chat history
 - create a task-specific executor skill **only when it is truly worth the extra layer**
 
 Do not skip the ambiguity check.
@@ -81,8 +82,8 @@ Every staged plan must declare exactly one execution mode using the stable value
 It must also declare `automatic start phase` and `automatic stop phase`. Use `none` for both outside `auto_until`; inside `auto_until`, record an existing inclusive range such as `Phase 1` through `Phase 5`.
 
 - `manual` is the default. Execute only the phase selected by the user's current command, update the plan and `docs/overview.md`, report the result, and stop before the next phase.
-- `auto` is opt-in. After completing a phase, immediately select and execute the next eligible `in_progress` or `pending` phase without asking whether to continue. Keep updating the plan and `docs/overview.md` after every phase until all phases complete or a genuine human-input blocker is reached.
-- `auto_until` is opt-in and bounded. Execute consecutive eligible phases from the recorded start through the recorded stop phase, inclusive. After completing that phase, switch the plan to `manual`, clear both automatic phase boundaries to `none`, record that the authorized boundary was reached, report the result, and stop before selecting any later phase.
+- `auto` is opt-in. After completing a phase, immediately select and execute the next eligible `in_progress` or `pending` phase without asking whether to continue. Keep updating the plan and `docs/overview.md` after every phase until all phases complete or a genuine human-input blocker is reached. If conversation relay is enabled, hand off at its batch boundary before selecting more work in this conversation.
+- `auto_until` is opt-in and bounded. Execute consecutive eligible phases from the recorded start through the recorded stop phase, inclusive. After completing all required phases in that range and, for worktree relay, verifying their return to the delivery workspace, switch the plan to `manual`, clear both automatic phase boundaries to `none`, record that the authorized boundary was reached, report the result, and stop before selecting any later phase.
 
 Activate `auto` or `auto_until` only when all of the following are true:
 
@@ -135,11 +136,29 @@ For `auto_until`:
 - resolve an omitted start to the first current `in_progress` phase, otherwise the first `pending` phase, and record that effective start before execution
 - choose the first eligible `in_progress` or `pending` phase at or after the recorded start and at or before the stop; skip already completed phases without re-running them
 - require both boundaries to exist and the stop not to precede the start; if skipped earlier work is a dependency, or validation otherwise fails, keep the existing mode and ask for correction
-- if the stop phase is already `completed`, perform no implementation, switch to `manual`, clear both boundaries, and report that the boundary was already satisfied
+- if every phase in the authorized range is already `completed`, do not repeat implementation; for worktree relay first audit and recover missing delivery receipts/returns, preserving the mode and range if delivery is blocked. Only after required delivery verification, switch to `manual`, clear both boundaries, and report that the boundary was satisfied; a completed stop phase alone does not establish that earlier work in the range is complete
 - if the stop phase is later split into subphases, treat the original phase as complete only after its final subphase; stop after a specifically named subphase only when the user's authorization named that subphase
 - never select a phase after the stop phase, even when it is otherwise eligible
 
 A user may change either range boundary, switch between `auto` and `auto_until`, or return to `manual` at any time. A command that says to execute **only** one named phase limits that turn to the named phase even if the persisted plan mode is automatic; it does not change the persisted mode unless the user also requests a mode change.
+
+Any unambiguous single-phase command, including `execute Phase X`, has that same turn-local limit. It does not trigger a relay successor. A later `continue` follows the persisted mode. Before choosing pending work, recheck a relevant `blocked` phase's recorded unblock condition; if resolved, restore it to `in_progress`, otherwise honor its dependency gate.
+
+### Optional fresh-conversation relay
+
+Relay is a conversation policy layered on `auto` or `auto_until`, not a fourth execution mode. It defaults to `off`. Enable it only when the user explicitly requests automatic new conversations after phase batches for this concrete plan. Asking to add relay support to this skill does not authorize running a relay now.
+
+Read [references/conversation-relay.md](references/conversation-relay.md) when configuring, executing, resuming, or handing off a relay. The reference defines the batch count, durable handoff, ownership transfer, fresh-task bootstrap, and failure recovery. Do not load it for ordinary non-relay execution.
+
+Essential rules that must also appear in a relay-enabled plan:
+
+- Record the user's relay authorization, batch size (default `3` if omitted), plan and skill paths, shared workspace, and the handoff-record path. Missing relay fields in an older plan mean `off`.
+- Preserve the original reviewed scope and global `auto_until` boundaries across conversations. An internal batch boundary must not reset the execution mode or replace the user's stop phase.
+- Persist decisions, constraints, verification evidence, and the next batch before creating a fresh task. Never rely on a chat summary or a full-history fork as the handoff contract.
+- Hand off only after all assigned batch phases and any subphases are genuinely `completed`. Create at most one successor for a batch, and transfer write ownership before allowing it to execute.
+- For worktree relay, read [references/worktree-return.md](references/worktree-return.md). Fix the delivery workspace and branch at activation; return and verify every batch there before launching its successor or reporting final delivery. Phase `completed` describes implementation; relay delivery additionally requires a verified return receipt. Never equate a successful task handoff with code integration.
+- At an authorized stop or plan completion, finish the normal records and do not create a successor. A blocker or unavailable task tool requires a recoverable stop, not silently running more batches in the old conversation.
+- Relay authorization persists across successors until the user changes it; each successor must load this skill and the relay reference, verify the handoff, and honor current user/project instructions.
 
 ---
 
@@ -408,11 +427,12 @@ The plan document must contain rules for later execution, including:
 - if the user says `continue`, continue the first `in_progress` phase, otherwise the first `pending` phase
 - in `manual` mode, stop after updating and reporting the selected phase
 - in `auto` mode, continue through eligible phases without asking between them; stop only at completion, explicit user interruption, or a genuine blocker that requires human input or new authority
-- in `auto_until` mode, apply the same continuous-execution and blocker rules as `auto`, but select only phases inside the recorded inclusive range; after completing the stop phase, switch to `manual`, clear both boundaries, record the reached boundary, report, and stop
+- in `auto_until` mode, apply the same continuous-execution and blocker rules as `auto`, but select only phases inside the recorded inclusive range; after completing all required phases in that range and verifying required worktree returns, switch to `manual`, clear both boundaries, record the reached boundary, report, and stop; preserve the mode/range while delivery remains blocked
 - validate and record both inclusive `auto_until` boundaries before changing modes; if the user omits the start, resolve it from the current phase, and normalize count-based wording to a concrete stop from the master order; distinguish a single-phase command such as `execute Phase 5` from a bounded continuous command such as `execute through Phase 5`
 - if an `auto_until` target is split, map an original-phase target to its final subphase unless the user explicitly authorized stopping at a named subphase
 - treat user-side manual checks as non-blocking unless a later phase actually depends on their result; record deferred checks rather than pausing automatically
 - before every automatically selected phase, re-read the plan status, dependencies, current mode, and authorized boundary; mark the chosen phase `in_progress` and remain inside the reviewed scope
+- if relay is enabled, apply its batch boundary before selecting another phase; include the relay reference and handoff paths and the essential relay rules above in the generated plan so another conversation can resume it
 - if a requested phase depends on unfinished earlier work and cannot be safely isolated, stop and report the dependency
 - if a planned phase turns out during execution to be too large, too risky, or too hard to verify safely in one pass, split only that phase into subphases such as `Phase 6A` and `Phase 6B` ... before continuing
 - do **not** split phases just for neatness, symmetry, or speculative caution; split only when execution-time evidence shows the original phase is no longer safely bounded
@@ -509,8 +529,8 @@ Before starting automatic execution:
 2. Resolve whether the user requested all remaining phases (`auto`) or an inclusive stopping phase (`auto_until`); validate any start and stop identifiers against the plan.
 3. Record the original authorization, change the execution mode, and set the inclusive `automatic start phase` and `automatic stop phase` for `auto_until`; set both to `none` for `auto`.
 4. Start with the first eligible `in_progress` phase, otherwise the first eligible `pending` phase, within the authorized range.
-5. After each phase, complete its normal verification, completion record, master-table update, and `docs/overview.md` sync, then continue immediately if no blocker or authorized boundary has been reached.
-6. On completing an `auto_until` target, switch to `manual`, clear both range boundaries, record the boundary completion, and stop before the next phase.
+5. After each phase, complete its normal verification, completion record, master-table update, and `docs/overview.md` sync, then continue immediately if no blocker or authorized boundary has been reached. When relay is enabled and a batch completes, follow the handoff protocol instead of executing the next batch in this conversation.
+6. On completing all required phases through the `auto_until` target and verifying required worktree returns, switch to `manual`, clear both range boundaries, record the boundary completion, and stop before the next phase. If delivery is blocked, preserve the mode/range and report the remaining return work.
 
 If the initial goal request asks for automatic completion or execution through a named phase before the plan exists, create the plan and stop at the normal review gate. Ask the user to review the concrete plan and explicitly authorize the intended automatic mode after it exists.
 
@@ -549,6 +569,7 @@ It must:
 - treat `docs/overview.md` as the structure source of truth
 - resolve `continue` and `execute Phase X` strictly from the plan document
 - honor the plan's persisted `manual | auto | auto_until` execution mode, bounded phase range, and automatic-progression stop conditions
+- when relay is enabled, load this skill's relay reference and handoff record, enforce batch and ownership boundaries, and propagate their absolute paths to the successor; do not duplicate the relay protocol in the executor skill
 - allow controlled phase splitting only when the plan's execution rules justify it, and update the plan before executing the new subphase
 - update the plan document after each phase
 - update `docs/overview.md` after each phase
@@ -601,6 +622,8 @@ Report:
 - what the next recommended phase is
 - whether execution mode is `manual`, `auto`, or `auto_until`; in either automatic mode, report intermediate phase completion without asking for permission and continue unless blocked or the `auto_until` boundary is reached
 - for `auto_until`, state the inclusive phase range and, when its stop is reached, confirm that the plan returned to `manual` without starting the next phase
+- when relay is enabled, report the completed batch, handoff-record path, and actual successor task identity or concrete handoff blocker; never report successful continuation from a creation request alone
+- for worktree relay, also report the delivery workspace/branch, batch return status, source-to-target commit receipt and target-side verification; if return is pending or blocked, say that the code remains in its worktree and the relay is not delivered
 
 ---
 
@@ -611,7 +634,8 @@ Report:
 - Prefer a staged plan over overconfident direct execution when the task is large.
 - Default every new staged plan to `manual` with both automatic phase boundaries set to `none`; never infer an automatic mode from enthusiasm, `continue`, or an initial pre-plan request.
 - Once a reviewed plan is explicitly switched to `auto`, keep advancing eligible phases without inter-phase confirmation until completion or a genuine human-input blocker.
-- Once a reviewed plan is explicitly switched to `auto_until`, keep advancing only through the inclusive recorded stop phase, then return to `manual` and stop.
+- Once a reviewed plan is explicitly switched to `auto_until`, keep advancing only through the inclusive recorded stop phase, verify any required worktree return, then return to `manual` and stop. Completed implementation with blocked delivery must retain its recovery state and authorized range.
+- If fresh-conversation relay is enabled, advance through verified successor tasks at batch boundaries; only the current execution owner may change implementation or phase state.
 - Prefer the plan markdown document as the durable execution contract.
 - Keep large-goal plans detailed but non-redundant.
 - Treat execution-time phase splitting as an exception, not the default planning style.

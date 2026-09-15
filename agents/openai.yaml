@@ -1,3 +1,3 @@
 name: Dev Goal Workflow Meta Skill
-version: 4
-summary: Resolve ambiguity first, classify development goals as small or large, execute small goals directly, and for large goals create a staged plan that remains the source of truth, defaults to manual phase execution, supports explicitly authorized automatic progression either through completion or through a named stopping phase, allows controlled subphase splitting, and preserves critical-path observability.
+version: 6
+summary: "Resolve ambiguity first and use reviewed staged plans for large goals. Support automatic phase progression and fresh-conversation relay with durable handoff, single-writer ownership, and verified per-batch worktree return to a fixed delivery workspace before rotation or completion."
