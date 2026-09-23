@@ -31,10 +31,9 @@ git clone https://github.com/dlyqs/dev-workflow-skill.git \
 在代码项目中调用：
 
 ```text
-$dev-goal-workflow-meta-skill
+/dev-goal-workflow-meta-skill
 
-我想把现有播放器的状态管理逐步迁移到 TypeScript，保留现有对外 API，
-不改动 UI。请先对齐目标、分析可行性，再制定阶段计划。
+'描述任务目标'。
 ```
 
 小任务在目标明确后直接执行。复杂任务会生成类似 `docs/player-migration-plan.md` 的计划，默认先由你评审，再开始实施。
@@ -44,8 +43,7 @@ $dev-goal-workflow-meta-skill
 在当前或新的 Codex 对话中，引用计划文件并下达指令：
 
 ```text
-读取 docs/player-migration-plan.md，把它作为这个任务的执行入口。
-按计划自动完成所有剩余 phase。
+@player-migration-plan.md。自动完成 phase1-3，新开对话继续自动完成剩余 phase。
 ```
 
 Codex 会先读取计划，根据阶段状态接着做，并在每个阶段完成后写回实际改动、验证结果和下一步。**这份 Markdown 既是计划，也是可持续接力的任务专属 skill。**
