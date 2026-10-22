@@ -11,6 +11,7 @@ The main workflow: use the meta skill to align on a development goal and create 
 - **Routes by task size:** Small, clearly scoped changes proceed directly. Complex features, refactors, and migrations get phased plans, keeping simple work simple.
 - **Aligns before coding:** Clarify goals, resolve ambiguity, and define scope and constraints. Assess feasibility before breaking complex work into phases.
 - **The plan is the execution entry:** Each plan carries goals, dependencies, acceptance criteria, execution rules, and actual progress. Reference it and say “continue” or “execute Phase 2.”
+- **Shows parallel opportunities:** A short section after the phase table identifies phases that can run concurrently, prerequisites, isolation boundaries, and integration checks, or explains why safe parallelism is unavailable.
 - **Resumes across context windows:** Decisions, constraints, progress, and verification results live in project files. Work can resume after context compaction or a conversation change without relying on chat history to retain every agreement.
 - **Runs through completion:** After reviewing the plan, authorize all remaining phases or a specific stopping phase, without prompting “continue” after each one.
 - **Relays across Codex conversations:** Choose how many phases each conversation completes, then hand off automatically at batch boundaries. With worktrees, each batch is integrated into the delivery workspace and verified first.

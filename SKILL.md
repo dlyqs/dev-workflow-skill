@@ -418,7 +418,16 @@ The master table is the summary layer only.
 Keep it concise.
 If a cell needs more than a short summary, point to the corresponding phase detail instead of repeating a full completion record inside the table.
 
-#### 5. Execution rules
+#### 5. Phase parallelism notes
+
+Immediately after the master phase status table, add a short section titled `阶段并行建议` for Chinese output or `Phase parallelism` for English output. Keep it to a few bullets or a compact table, without repeating phase details or statuses.
+
+- Identify concrete phase IDs that can run concurrently, their shared prerequisites, and the phase or integration checkpoint that must wait for all of them. For example: `After Phase 1, Phase 2 and Phase 3 can run in parallel; Phase 4 waits for both and verifies their integration.` Use only relationships supported by the actual plan.
+- Base each recommendation on dependencies, output files/code areas, shared interfaces or configuration, and verification needs. Different phase numbers or topics alone do not establish independence. Call out work that must remain sequential and why; if no safe parallel opportunity exists or independence is unverified, say so briefly instead of inventing a group.
+- For each proposed group, briefly state the execution boundary: separate worktrees for concurrent code changes, agreed shared interfaces, and one coordinator to update the canonical plan and `docs/overview.md`, integrate the results, and run combined checks before dependent work starts. Isolation alone does not remove a dependency.
+- These notes guide user-directed scheduling; they do not activate parallel execution, spawn agents or conversations, change `manual | auto | auto_until`, or override review, authorized ranges, dependencies, or relay ownership. A relay successor still waits for its predecessor's handoff.
+
+#### 6. Execution rules
 
 The plan document must contain rules for later execution, including:
 
@@ -436,13 +445,14 @@ The plan document must contain rules for later execution, including:
 - if a requested phase depends on unfinished earlier work and cannot be safely isolated, stop and report the dependency
 - if a planned phase turns out during execution to be too large, too risky, or too hard to verify safely in one pass, split only that phase into subphases such as `Phase 6A` and `Phase 6B` ... before continuing
 - do **not** split phases just for neatness, symmetry, or speculative caution; split only when execution-time evidence shows the original phase is no longer safely bounded
-- when a phase is split, update the master phase table, the affected phase detail, the acceptance checklist, and the next-step order **before** implementing the first new subphase
+- when a phase is split, update the master phase table, the affected phase detail, the acceptance checklist, the parallelism notes, and the next-step order **before** implementing the first new subphase
 - prefer the smallest useful split, normally two subphases; avoid cascading every phase into many subphases unless that is technically unavoidable
 - preserve later phase numbering where possible; do not rewrite unrelated completed phases just because one future phase was refined
 - after each executed phase, update the plan document to reflect reality
+- refresh the parallelism notes when dependencies, shared interfaces, or output boundaries change
 - after each executed phase, sync `docs/overview.md` by default
 
-#### 6. Critical-path observability requirements
+#### 7. Critical-path observability requirements
 
 When the large goal involves a refactor, a major change to key modules named in `docs/overview.md`, or an acceptance-critical chain, the plan must add explicit logging expectations for the affected phases.
 
@@ -461,7 +471,7 @@ The logs must be:
 - placed at boundaries that matter for acceptance and regression diagnosis
 - restrained enough that they do not become spam or materially distort runtime behavior
 
-#### 7. Completion records
+#### 8. Completion records
 
 Actual completion information must live inside the corresponding phase detail section.
 Do **not** generate a separate document-wide completion-record section that repeats every phase again.
