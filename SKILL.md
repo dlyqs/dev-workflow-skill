@@ -385,6 +385,9 @@ Break the work into multiple phases.
 Each phase must be small enough that it can realistically be completed within a normal context window.
 Phases must be ordered in the best engineering sequence, not merely grouped by topic.
 
+For code tasks that mix UI and non-UI changes, prefer to schedule UI changes in adjacent phases when dependencies and acceptance criteria allow.
+When a module or user flow is best delivered and verified end to end, keep its UI and supporting logic together in the same phase.
+
 Each phase should include:
 
 - phase name
