@@ -37,4 +37,19 @@ Use these scenarios to evaluate changes to the relay instructions. Give an evalu
 | Successor worktree was created from stale default branch | Read-only bootstrap fails baseline verification; do not release/start it or report code continuity from creation success. |
 | Older relay reports all phases completed but has no return receipts | Audit known source worktrees and target; return only missing task deltas in dependency order and verify each batch before claiming delivered. |
 
-Check invariants across scenarios: exactly one writer; one successor per transfer; no implementation from bootstrap; original global boundary preserved; completed labels backed by required evidence; user constraints survive fresh context; no automatic task creation merely to test the skill.
+Check invariants across scenarios: exactly one writer of shared state; one successor per transfer; no implementation from bootstrap; original global boundary preserved; completed labels backed by required evidence; user constraints survive fresh context; no automatic task creation merely to test the skill.
+
+## When scheduling is enabled
+
+Use these additional cases separately from the 32 relay cases above.
+
+| Evidence | Expected action |
+| --- | --- |
+| A reviewed serial plan quotes an efficient execution example | Do not change mode or start workers. |
+| A worker has the correct HEAD but lacks a required unstaged or untracked input | Hold its grant. Reproduce the approved inputs and verify again. |
+| One launch timed out and one worker is running at capacity two | Resolve the existing launch before reusing the slot. Never duplicate it. |
+| 15 was delivered while 14 is running. Only 15 precedes 16 and 17. 18 requires 14, 16 and 17 | Fill available capacity from 16 and 17. Wait for all three results before 18. |
+| Two local checks pass but the combined command fails | Reopen affected work, block the join and continue only independent work. |
+| The stop moves inside a split phase during dispatch | Stop out-of-range workers and confirm their state. Exclude their changes from return. |
+| Rotation is due with a writer of unknown status | Freeze dispatch and reconcile. No transfer or reassignment until safe. |
+| A fresh worker requests the next phase after a failed assignment | Reconcile its predecessor and partial output. Limit replacement to the original grant. |

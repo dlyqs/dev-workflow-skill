@@ -24,7 +24,7 @@ At batch assignment:
 2. Assign at most N unfinished top-level phases in master-table order within the globally authorized range, starting with the eligible current phase. Record their stable identifiers before implementing. Already completed phases do not consume the count. A partially implemented phase counts when completed in this batch.
 3. Keep this batch fixed while it executes. If a selected phase is split, its descendants stay in the same batch and together count as one original phase. Preserve the parent identifier even if the table lists only its children. Do not silently reinterpret a batch of three as three newly generated subphases.
 4. If the user authorized a specific subphase as the global stop, that stop wins over parent completion; do not finish later siblings or create a successor beyond it. Otherwise all descendants must complete before the parent counts as completed.
-5. The last batch may be smaller than N. On resume, count against the recorded batch rather than assigning another N phases. After a batch boundary, a new owner assigns the next batch from the current plan.
+5. The last batch may be smaller than N. On resume, count against the recorded batch rather than assigning another N phases. At a boundary the current owner selects the next batch from the plan and fixes it at release. The successor revalidates and accepts that assignment without allocating a second batch.
 
 This is a stage-count limit, not a guarantee that an individual stage fits the context. Keep existing phase-splitting discipline and write recovery notes after each phase. If interrupted mid-phase, preserve the exact unfinished state; never mark it completed simply to rotate conversations.
 
@@ -48,7 +48,7 @@ workspace authorization: "User instruction explicitly requesting the saved proje
 
 `workspace policy` supports `shared_saved_project` and `worktree_return`. For `worktree_return`, read [worktree-return.md](worktree-return.md) before activation, each batch return, and recovery. Record the fixed delivery workspace/branch separately from the changing execution worktree, and keep canonical plan/handoff paths in the delivery workspace. The return reference defines additional delivery fields and gates; a worktree-local plan copy cannot supersede them.
 
-Render user-facing prose in the user's language, as the main skill requires. Replace example paths with observed paths. No relay file is needed while relay is off.
+Render user-facing prose in the user's language, as the main skill requires. Replace example paths with observed paths. Serial work without relay needs no handoff file.
 
 Use one companion handoff file per plan, such as `docs/example-plan-relay.md`. It carries execution ownership and recovery knowledge, not a second phase-status table. Keep these fields current:
 
@@ -65,6 +65,21 @@ Use one companion handoff file per plan, such as `docs/example-plan-relay.md`. I
 Use a unique token per transfer and stable batch IDs. Transfer states: `executing`, `prepared`, `launching`, `ready`, `released`, `accepted`, `blocked`, `finished`. These are handoff states, not phase statuses. Record the failed transfer step and the existing successor identity when blocked. Keep only a short history of batch IDs, ranges, and successor IDs; link to existing phase details for full evidence. Never copy raw chat logs, credentials, giant command outputs, or duplicate every completion record.
 
 After each completed phase, update its normal plan/overview records and refresh any newly established decisions, constraints, and evidence in the handoff file. Before rotation, resolve every chat-only fact the next batch needs into these files. Do not defer all persistence until the conversation is already too long.
+
+### With efficient execution
+
+Only when [efficient execution](efficient-execution.md) is also active,
+the single writer is the coordinator for the plan, records and delivery.
+Workers have exclusive rights only to assigned isolated paths. Use this
+same handoff for assignment tokens, owners, input evidence and returns.
+Parallelism never changes the batch count, global range or rotation policy.
+
+Before preparing a successor, stop dispatch and verify every worker has
+returned or safely stopped. Reconcile partial changes. An unknown writer
+prevents transfer. Stopped work alone cannot satisfy batch acceptance.
+After release, the predecessor must never dispatch, integrate or resume.
+The successor verifies all grants are closed and required returns verified
+before dispatching within its assigned batch from the delivered baseline.
 
 ## 3. Completion gate and stopping order
 
@@ -132,6 +147,13 @@ After acceptance, persist `accepted`, acknowledge ownership with the token, and 
 Recovery rules:
 
 - Before `released`, the predecessor owns records; a created successor remains read-only. Resume the recorded transfer rather than generating a new batch or task.
+- If a read-only successor has an unusable baseline, try to correct the
+  isolated inputs safely and recheck the same task first. Before release,
+  replace it only after confirming the original is idle, never received a
+  grant and cannot act on the retired token. Preserve that ID and record
+  the failed attempt and invalidated token. If creation remains authorized,
+  retry the same batch with a new token and only one live candidate.
+  Uncertain status blocks replacement.
 - At or after `released`, the successor owns records. The predecessor may inspect status and deliver a verified missing start to the same idle successor, but must not edit shared files or resume implementation. A released but unstarted task is a recoverable transfer, not a reason to run concurrently.
 - If an existing successor is still running, do not send duplicate starts or create a replacement. Prefer recovery in that same successor after a confirmed failure/stop. If replacement after release is necessary, stop for explicit user-directed takeover identifying the new writer, and first establish that the old writer is stopped and will not resume. Only that directed takeover permits the new writer to amend ownership records despite the normal retired-writer prohibition. Preserve the batch and transfer history, issue a new transfer token, and then use the normal bootstrap/release protocol if a replacement task is needed. Without both a confirmed stopped writer and explicit takeover direction, do not reassign ownership.
 - An unknown creation/send outcome requires reconciliation; a timeout is not proof of failure. If no unique matching task can be established, preserve the unresolved transfer and report the missing fact instead of retrying the mutation.

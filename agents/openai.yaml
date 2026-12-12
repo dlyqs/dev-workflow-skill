@@ -1,3 +1,3 @@
 name: Dev Goal Workflow Meta Skill
-version: 6
-summary: "Resolve ambiguity first and use reviewed staged plans for large goals. Support automatic phase progression and fresh-conversation relay with durable handoff, single-writer ownership, and verified per-batch worktree return to a fixed delivery workspace before rotation or completion."
+version: 7
+summary: "Handle small changes directly. Plan larger goals with acceptance checks, a review gate and an execution schedule. Run serially by default, with optional bounded automation, isolated parallel work and fresh-conversation relay. Verify returns in the delivery workspace."
